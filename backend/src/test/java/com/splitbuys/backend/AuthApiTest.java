@@ -8,6 +8,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.splitbuys.backend.support.ApiTest;
 import java.time.Instant;
+import static org.assertj.core.api.Assertions.assertThat;
+import org.springframework.context.ApplicationContext;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
@@ -115,5 +117,11 @@ class AuthApiTest extends ApiTest {
     @Test
     void healthIsPublic() throws Exception {
         get("/actuator/health", null).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("UP"));
+    }
+
+    /** A polled health check that reaches the database stops a serverless database from ever going to sleep. */
+    @Test
+    void healthDoesNotCheckTheDatabase(@Autowired ApplicationContext context) {
+        assertThat(context.containsBean("dbHealthContributor")).isFalse();
     }
 }

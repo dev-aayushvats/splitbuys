@@ -242,7 +242,8 @@ exists only for the cooldown and the cap (no message text) and is included in ba
 
 ## API
 
-Versioned under `/api/v1`. Money is integer paise. All errors are problem documents. `GET /actuator/health` is public.
+Versioned under `/api/v1`. Money is integer paise. All errors are problem documents. `GET /actuator/health` is public. It deliberately does not query the database, so polling it
+lets a serverless database sleep; it therefore does not report a database outage.
 
 ## Not done yet (known gaps)
 
