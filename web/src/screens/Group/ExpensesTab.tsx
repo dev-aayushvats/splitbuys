@@ -91,7 +91,7 @@ export function ExpensesTab({ data, me }: { data: GroupData; me: User }) {
   function queuedTile(q: Queued) {
     return (
       <Tile key={q.key} leading={<IconBadge icon="clock" tone={q.error ? 'neg' : undefined} />} title={q.body.description}
-        subtitle={q.error ? `Not saved: ${q.error}` : `${formatPaise(q.body.amountPaise)} · will sync when you are online`}
+        subtitle={q.error ? `Not saved: ${q.error}` : `${formatPaise(q.body.amountPaise)} · waiting to sync`}
         trailing={<span className="text-[13px] font-semibold text-muted">{q.error ? 'Discard' : ''}</span>}
         onClick={async () => {
           if (await confirm('Discard this expense? It has not been saved to the server.', 'Discard')) outbox().remove(q.key)

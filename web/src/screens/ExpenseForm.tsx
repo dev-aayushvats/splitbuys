@@ -1,14 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { api } from '../lib/api'
+import { api, type ApiError } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { CATEGORIES } from '../lib/categories'
 import { suggestCategory } from '../lib/suggestCategory'
 import { keys } from '../lib/queries'
 import { useIdempotencyKey } from '../lib/idempotency'
 import { useOfferUndo, useRefreshGroups } from '../lib/mutations'
-import { isUnreachable, outbox } from '../lib/outbox'
+import { outbox, shouldQueue } from '../lib/outbox'
 import { hundredthsToInput, parseHundredths } from '../lib/money'
 import { evaluateSplit } from '../lib/splits'
 import { label, type Expense, type ExpenseCategory, type GroupData, type GroupDetail, type SplitType, type User } from '../lib/types'
@@ -120,12 +120,14 @@ function Form({ group, expense }: { group: GroupDetail; expense: Expense | null 
       nav(-1)
       if (expense) offerUndo(group.id, expense.id, 'EDITED')
     } catch (e) {
-      // no connection: keep a new expense on this device and send it later, under the same key, so it cannot be created twice
-      if (!expense && isUnreachable(e)) {
+      // no connection or a server error: keep a new expense on this device and send it later, under the same key, so it cannot be created twice
+      if (!expense && shouldQueue(e)) {
         outbox().enqueue({ key: createKey.keyFor(body), uid: me.id, gid: group.id, groupName: group.name, body })
         createKey.done()
         nav(-1)
-        toast('No connection. Saved on this device and will sync when you are back online.')
+        toast((e as ApiError).status === undefined
+          ? 'No connection. Saved on this device and will sync when you are back online.'
+          : 'The server could not save it just now. Saved on this device and will keep trying.')
         return
       }
       setBusy(false)

@@ -79,15 +79,25 @@ describe('saving a new expense', () => {
     expect(m.host.textContent).not.toContain('group page')
   })
 
-  it('a server error (5xx) is shown, not queued: the server did answer', async () => {
-    addExpense.mockRejectedValue(new ApiErr('Something went wrong', 500))
+  it.each([500, 503])('on a server error (%i): keeps it under the same key and says it will keep trying', async (status) => {
+    addExpense.mockRejectedValue(new ApiErr('Something went wrong on our side.', status))
+    open(); fill('450', 'Dinner'); await submit()
+    const queued = outbox().forUser(1)
+    expect(queued).toHaveLength(1)
+    expect(queued[0].key).toBe(addExpense.mock.calls[0][2])
+    expect(toast.mock.lastCall![0]).toMatch(/server could not save it.*Saved on this device/)
+    expect(m.host.textContent).toContain('group page')
+  })
+
+  it('when rate limited: shows the message and queues nothing', async () => {
+    addExpense.mockRejectedValue(new ApiErr('Too many requests', 429))
     open(); fill('450', 'Dinner'); await submit()
     expect(outbox().forUser(1)).toEqual([])
-    expect(toast).toHaveBeenCalledWith('Something went wrong')
+    expect(toast).toHaveBeenCalledWith('Too many requests')
   })
 })
 
-describe('editing an expense with no connection', () => {
+describe('editing an expense that cannot be saved', () => {
   it('is not queued: an edit depends on what the expense looks like now', async () => {
     const e: Expense = { id: 3, description: 'Cab', amountPaise: 20000, payer: a, createdBy: a, createdAt: '2026-01-01T00:00:00Z', splitType: 'EQUAL', category: 'TRAVEL',
       shares: [{ user: a, amountPaise: 10000 }, { user: b, amountPaise: 10000 }] }
@@ -96,5 +106,14 @@ describe('editing an expense with no connection', () => {
     expect(outbox().forUser(1)).toEqual([])
     expect(toast).toHaveBeenCalledWith('Cannot reach the server. Check your connection.')
     expect(m.host.textContent).not.toContain('group page')
+  })
+
+  it('is not queued on a server error either', async () => {
+    const e: Expense = { id: 3, description: 'Cab', amountPaise: 20000, payer: a, createdBy: a, createdAt: '2026-01-01T00:00:00Z', splitType: 'EQUAL', category: 'TRAVEL',
+      shares: [{ user: a, amountPaise: 10000 }, { user: b, amountPaise: 10000 }] }
+    updateExpense.mockRejectedValue(new ApiErr('Something went wrong on our side.', 500))
+    open(e); type(m.host.querySelector<HTMLInputElement>('input[autocapitalize=sentences]')!, 'Cab home'); await submit()
+    expect(outbox().forUser(1)).toEqual([])
+    expect(toast).toHaveBeenCalledWith('Something went wrong on our side.')
   })
 })
