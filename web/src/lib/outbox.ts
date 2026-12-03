@@ -2,7 +2,7 @@ import { ApiError } from './api'
 import type { ExpenseBody } from './types'
 
 /**
- * Expenses added while there is no usable connection. Each one is kept on the device, under the same Idempotency-Key it will be
+ * Expenses added while the server cannot save them (no usable connection, or a server error). Each one is kept on the device, under the same Idempotency-Key it will be
  * sent with, and sent in order once the connection is back. The key makes a repeat safe: if an earlier attempt did reach the
  * server but the answer was lost, the server returns the original result instead of creating a second copy.
  */
@@ -67,7 +67,8 @@ export class Outbox {
   /**
    * Sends the user's waiting items one at a time, oldest first, so they land in the order they were made.
    * A temporary failure (no connection, timeout, server restarting) stops the run: the rest would fail the same way, and
-   * order must be kept. A refusal by the server marks that one item and carries on with the next.
+   * order should be kept. A 500 leaves that item waiting but carries on: it may be caused by that one expense, which must
+   * not hold back everything behind it. A refusal by the server marks that one item and carries on with the next.
    */
   async flush(uid: number, send: (q: Queued) => Promise<unknown>): Promise<{ sent: Queued[]; refused: Queued[] }> {
     const result = { sent: [] as Queued[], refused: [] as Queued[] }
@@ -80,6 +81,7 @@ export class Outbox {
           this.remove(q.key)
           result.sent.push(q)
         } catch (e) {
+          if (e instanceof ApiError && e.status === 500) continue
           if (isTemporary(e)) break
           const message = e instanceof Error ? e.message : 'The server refused it'
           this.fail(q.key, message)
@@ -99,8 +101,11 @@ export function isTemporary(e: unknown): boolean {
   return e.status === undefined || e.status >= 500 || e.status === 429 || e.status === 401
 }
 
-/** The failure that means "could not reach the server": the one case where an add is kept for later instead of being shown as an error. */
-export const isUnreachable = (e: unknown) => e instanceof ApiError && e.status === undefined
+/**
+ * No answer, or a server error (for example the database is down): a new expense is kept for later instead of being shown as
+ * an error. Anything else is about the request itself, so the person must see it while the form is still open.
+ */
+export const shouldQueue = (e: unknown) => e instanceof ApiError && (e.status === undefined || e.status >= 500)
 
 let shared: Outbox | undefined
 /** The one queue for this page. Created on first use so tests can build their own `Outbox`. */

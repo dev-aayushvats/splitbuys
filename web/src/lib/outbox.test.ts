@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { ApiError } from './api'
-import { isTemporary, isUnreachable, Outbox, type Queued } from './outbox'
+import { isTemporary, shouldQueue, Outbox, type Queued } from './outbox'
 
 const memory = () => {
   const m = new Map<string, string>()
@@ -60,6 +60,13 @@ describe('flush', () => {
     expect(r.sent.map((q) => q.key)).toEqual(['a'])
     expect(box.waiting(1).map((q) => q.key)).toEqual(['b', 'c'])
   })
+  it('a 500 on one item leaves it waiting and does not hold back the others', async () => {
+    const box = new Outbox(memory()); box.enqueue(item('a')); box.enqueue(item('b'))
+    const r = await box.flush(1, async (q) => { if (q.key === 'a') throw new ApiError('x', 500) })
+    expect(r.sent.map((q) => q.key)).toEqual(['b'])
+    expect(r.refused).toEqual([])
+    expect(box.waiting(1).map((q) => q.key)).toEqual(['a'])
+  })
   it('marks a refused item, keeps it listed, and carries on with the next', async () => {
     const box = new Outbox(memory()); box.enqueue(item('a')); box.enqueue(item('b'))
     const r = await box.flush(1, async (q) => { if (q.key === 'a') throw new ApiError('Group not found', 404) })
@@ -94,9 +101,12 @@ describe('what counts as temporary', () => {
     expect(isTemporary(new ApiError('x', 404))).toBe(false)
     expect(isTemporary(new ApiError('x', 409))).toBe(false)
   })
-  it('keeps an add for later only when the server could not be reached at all', () => {
-    expect(isUnreachable(new ApiError('offline'))).toBe(true)
-    expect(isUnreachable(new ApiError('x', 500))).toBe(false)
-    expect(isUnreachable(new Error('boom'))).toBe(false)
+  it('keeps an add for later when there is no answer or the server failed', () => {
+    expect(shouldQueue(new ApiError('offline'))).toBe(true)
+    expect(shouldQueue(new ApiError('x', 500))).toBe(true)
+    expect(shouldQueue(new ApiError('x', 503))).toBe(true)
+    expect(shouldQueue(new ApiError('x', 400))).toBe(false)
+    expect(shouldQueue(new ApiError('x', 429))).toBe(false)
+    expect(shouldQueue(new Error('boom'))).toBe(false)
   })
 })
